@@ -859,15 +859,33 @@ Additional notes: Student musician friend rate"
 
               // Set default dates
               function setDefaultDates() {
-                  const today = new Date().toISOString().split('T')[0];
-                  const twoWeeksFromNow = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-
                   if (!document.getElementById('invoiceDate').value) {
-                      document.getElementById('invoiceDate').value = today;
+                      document.getElementById('invoiceDate').value = toDateInput(new Date());
                   }
                   if (!document.getElementById('dueDate').value) {
-                      document.getElementById('dueDate').value = twoWeeksFromNow;
+                      updateDueDate();
                   }
+              }
+
+              // Date inputs hold local dates. toISOString() and new Date('2025-01-31') are UTC.
+              function toDateInput(date) {
+                  const pad = n => String(n).padStart(2, '0');
+                  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+              }
+
+              function parseDateInput(value) {
+                  const [year, month, day] = value.split('-').map(Number);
+                  return new Date(year, month - 1, day);
+              }
+
+              // Due date = invoice date + the days in the payment terms
+              function updateDueDate() {
+                  const invoiceDate = document.getElementById('invoiceDate').value;
+                  if (!invoiceDate) return;
+                  const due = parseDateInput(invoiceDate);
+                  const days = (document.getElementById('paymentTerms').value || 'Net 14').match(/\d+/);
+                  due.setDate(due.getDate() + (days ? Number(days[0]) : 0));
+                  document.getElementById('dueDate').value = toDateInput(due);
               }
 
               // Save to localStorage with error handling
@@ -916,7 +934,8 @@ Additional notes: Student musician friend rate"
                   if (confirm('Are you sure you want to clear all fields? This action cannot be undone.')) {
                       const fields = [
                           'invoiceData', 'clientName', 'clientEmail', 'serviceDescription',
-                          'serviceDetails', 'hours', 'rate', 'paymentMethod', 'couponCode', 'finalPrice'
+                          'serviceDetails', 'hours', 'rate', 'paymentMethod', 'couponCode', 'finalPrice',
+                          'invoiceDate', 'dueDate'
                       ];
 
                       fields.forEach(field => {
@@ -1093,12 +1112,22 @@ Additional notes: Student musician friend rate"
                           ['finalPrice', 'finalPrice']
                       ];
 
+                      // Left over from the previous client if the new invoice doesn't mention them
+                      const clientFields = [
+                          'clientName', 'clientEmail', 'serviceDescription', 'serviceDetails',
+                          'hours', 'rate', 'couponCode', 'finalPrice'
+                      ];
+
                       fieldMappings.forEach(([elementId, dataKey]) => {
                           const element = document.getElementById(elementId);
-                          if (element && parsedData[dataKey] !== undefined && parsedData[dataKey] !== null && parsedData[dataKey] !== '') {
+                          const missing = parsedData[dataKey] === undefined || parsedData[dataKey] === null || parsedData[dataKey] === '';
+                          if (element && !missing) {
                               element.value = parsedData[dataKey];
+                          } else if (element && clientFields.includes(elementId)) {
+                              element.value = '';
                           }
                       });
+                      updateDueDate();
 
                       saveToLocalStorage();
                       updatePreview();
@@ -1136,12 +1165,12 @@ Additional notes: Student musician friend rate"
 
                   const invoiceDateElement = document.getElementById('invoiceDate');
                   if (invoiceDateElement?.value) {
-                      document.getElementById('previewInvoiceDate').textContent = new Date(invoiceDateElement.value).toLocaleDateString();
+                      document.getElementById('previewInvoiceDate').textContent = parseDateInput(invoiceDateElement.value).toLocaleDateString();
                   }
 
                   const dueDateElement = document.getElementById('dueDate');
                   if (dueDateElement?.value) {
-                      document.getElementById('previewDueDate').textContent = new Date(dueDateElement.value).toLocaleDateString();
+                      document.getElementById('previewDueDate').textContent = parseDateInput(dueDateElement.value).toLocaleDateString();
                   }
 
                   const paymentTerms = document.getElementById('paymentTerms')?.value || 'Net 14';
@@ -1168,13 +1197,13 @@ Additional notes: Student musician friend rate"
                   let finalAmount = calculatedAmount;
                   let discount = 0;
 
-                  if (finalPriceOverride && finalPriceOverride >= 0) {
+                  if (finalPriceOverride !== null && finalPriceOverride >= 0) {
                       finalAmount = finalPriceOverride;
                       discount = calculatedAmount - finalAmount;
                   }
 
                   // Update display
-                  document.getElementById('previewHours').textContent = hours.toFixed(1);
+                  document.getElementById('previewHours').textContent = hours.toFixed(2);
                   document.getElementById('previewRate').textContent = rate.toFixed(2);
                   document.getElementById('previewAmount').textContent = calculatedAmount.toFixed(2);
                   document.getElementById('previewSubtotal').textContent = calculatedAmount.toFixed(2);
@@ -1211,6 +1240,9 @@ Additional notes: Student musician friend rate"
               // Auto-update preview and calculated rate when fields change
               document.addEventListener('input', function(e) {
                   if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) {
+                      if (e.target.id === 'invoiceDate' || e.target.id === 'paymentTerms') {
+                          updateDueDate();
+                      }
                       saveToLocalStorage();
 
                       // Update calculated rate if pricing fields change
